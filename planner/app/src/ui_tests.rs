@@ -240,7 +240,10 @@ fn logistics_shows_what_is_free() {
     assert_eq!(h.state().route, Route::Logistics);
     // 600 out, 273 used by Kidney: 327 free.
     h.get_by_label("327");
-    h.get_by_label_contains("Kidney 273");
+    h.get_by_label("Kidney 273");
+    // Each drone port's full name, as the sheet's column M built it.
+    h.get_by_label("O Plastic Coal Hole 600 ");
+    h.get_by_label("I Plastic Kidney 273 ");
     h.get_by_label("Item totals").click();
     h.run();
     h.get_by_label("+327");

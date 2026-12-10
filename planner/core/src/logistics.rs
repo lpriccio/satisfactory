@@ -147,6 +147,18 @@ pub fn new_todo(text: &str) -> Todo {
     }
 }
 
+/// A drone port's full name, as the drones sheet built it in column M:
+/// "I/O Item Installation Qty ID", e.g. "O Plastic Coal Hole 600 A". A port
+/// with no ID keeps the trailing space, as the sheet's did. `item` is the
+/// item's display name.
+pub fn port_name(station: &Station, port: &Port, item: &str) -> String {
+    let dir = match port.dir {
+        Dir::In => "I",
+        Dir::Out => "O",
+    };
+    format!("{dir} {item} {} {} {}", station.name, port.rate, port.slot)
+}
+
 impl Logistics {
     pub fn ports(&self) -> impl Iterator<Item = (&Station, &Port)> {
         self.stations

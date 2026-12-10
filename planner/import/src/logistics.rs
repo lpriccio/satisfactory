@@ -34,6 +34,9 @@ const ALIASES: &[(&str, &str)] = &[
     ("Fiscite Trigons", "FicsiteMesh"),
     ("HMF", "ModularFrameHeavy"),
     ("RCU", "ModularFrameLightweight"),
+    ("Tanks", "GasTank"),
+    // The star marked an over-drawn port; Free shows that now.
+    ("Rubber*", "Rubber"),
     // Truck sheet: straight off a quartz node.
     ("Quartz", "RawQuartz"),
 ];

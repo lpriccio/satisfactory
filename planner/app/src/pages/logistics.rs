@@ -252,7 +252,8 @@ impl LogisticsUi {
                 }
             })
             .collect();
-        TableBuilder::new(ui)
+        let named = kind == Transport::Drone;
+        let mut table = TableBuilder::new(ui)
             .id_salt(("ports-table", kind))
             .striped(true)
             .resizable(true)
@@ -266,10 +267,14 @@ impl LogisticsUi {
             .column(Column::initial(230.0).at_least(120.0).clip(true))
             .column(Column::initial(150.0).at_least(80.0).clip(true))
             .column(Column::initial(70.0).at_least(50.0).clip(true))
-            .column(Column::initial(70.0).at_least(50.0).clip(true))
+            .column(Column::initial(70.0).at_least(50.0).clip(true));
+        if named {
+            table = table.column(Column::initial(300.0).at_least(120.0).clip(true));
+        }
+        table
             .column(Column::remainder().at_least(140.0).clip(true))
             .header(22.0, |mut header| {
-                for (h, tip) in [
+                let mut heads = vec![
                     (kind.station_word(), ""),
                     ("Slot", ""),
                     ("I/O", "Click to flip between out and in"),
@@ -282,8 +287,15 @@ impl LogisticsUi {
                     ("Partner", "Who's on the other end, in words"),
                     ("Used", "What linked inputs take from this output"),
                     ("Free", "Rate − used"),
-                    ("Note", ""),
-                ] {
+                ];
+                if named {
+                    heads.push((
+                        "Port name",
+                        "The name to give the port in the game. Click to copy",
+                    ));
+                }
+                heads.push(("Note", ""));
+                for (h, tip) in heads {
                     header.col(|ui| {
                         let r = ui.label(RichText::new(h).small().strong().weak());
                         if !tip.is_empty() {
@@ -425,6 +437,9 @@ impl LogisticsUi {
                             ui.label(RichText::new(fmt::num(free)).monospace().color(c));
                         }
                     });
+                    if named {
+                        row.col(|ui| self.port_name_cell(ui, s, p));
+                    }
                     row.col(|ui| {
                         let mut note = p.note.clone().unwrap_or_default();
                         let w = ui.available_width() - 34.0;
@@ -455,6 +470,26 @@ impl LogisticsUi {
                     });
                 });
             });
+    }
+
+    /// Read-only, so it can go straight into the game: click to copy.
+    fn port_name_cell(&self, ui: &mut Ui, s: &Station, p: &Port) {
+        let item = if p.item.is_empty() {
+            String::new()
+        } else {
+            item_name(&self.data, &p.item)
+        };
+        let name = port_name(s, p, &item);
+        let r = ui
+            .add(
+                egui::Label::new(RichText::new(&name).monospace())
+                    .truncate()
+                    .sense(egui::Sense::click()),
+            )
+            .on_hover_text(format!("{name}\nClick to copy"));
+        if r.clicked() {
+            ui.ctx().copy_text(name);
+        }
     }
 
     fn station_name(&self, ui: &mut Ui, s: &Station, changes: &mut Vec<Change>) {
