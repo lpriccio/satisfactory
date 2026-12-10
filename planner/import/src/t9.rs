@@ -717,6 +717,7 @@ fn tab_to_factory(
         line_settings: BTreeMap::new(),
         lines,
         imports: FactoryImports::default(),
+        clock: None,
         spacing: 4.0,
         created_at: created.unwrap_or_else(|| now.to_string()),
         updated_at: now.to_string(),

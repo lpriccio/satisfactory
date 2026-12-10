@@ -156,6 +156,9 @@ pub fn build_lines(
         .filter(|l| data.recipes.contains_key(&l.recipe))
         .cloned()
         .collect();
+    for l in &mut lines {
+        l.settings.clock = l.settings.clock.or(f.clock);
+    }
     let mut auto = BTreeSet::new();
     if f.mode != Mode::Target {
         return (lines, auto);
@@ -191,7 +194,8 @@ pub fn build_lines(
             }
             let id = auto_line_id(&rid);
             auto.insert(id.clone());
-            let settings = f.line_settings.get(&rid).cloned().unwrap_or_default();
+            let mut settings = f.line_settings.get(&rid).cloned().unwrap_or_default();
+            settings.clock = settings.clock.or(f.clock);
             queue.extend(data.recipes[&rid].inputs.iter().map(|s| s.item.clone()));
             lines.push(Line {
                 id,
@@ -669,6 +673,7 @@ pub fn can_produce(data: &GameData, item: &str) -> bool {
                 edges: vec![],
                 exclude: vec![item.into()],
             },
+            clock: None,
             spacing: 4.0,
             created_at: String::new(),
             updated_at: String::new(),

@@ -23,6 +23,7 @@ pub struct Session {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
     Flow,
+    Graph,
     Lines,
     Balance,
     Buildings,
@@ -71,7 +72,7 @@ pub struct PlannerApp {
     pub(crate) route: Route,
     view: View,
     pub(crate) editor: Option<Editor>,
-    factory_ui: FactoryUi,
+    pub(crate) factory_ui: FactoryUi,
     home: HomeUi,
     world: Option<WorldUi>,
     pub(crate) logistics: Option<LogisticsUi>,
@@ -546,6 +547,14 @@ impl eframe::App for PlannerApp {
             let Some(session) = self.sessions.get(&self.game) else {
                 return;
             };
+            if self.route == Route::Factory
+                && self.view == View::Graph
+                && self.factory_ui.graph.full
+                && let Some(ed) = &self.editor
+            {
+                self.factory_ui.show_graph_full(ui, ed, &pal, &mut actions);
+                return;
+            }
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .show(ui, |ui| {

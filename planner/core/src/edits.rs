@@ -144,6 +144,29 @@ pub fn set_line_settings(
     g
 }
 
+/// Set one line's clock. A line set to the factory's speed goes back to
+/// following it.
+pub fn set_line_clock(f: &Factory, line_id: &str, recipe: &str, clock: f64) -> Factory {
+    let own = (clock - f.clock.unwrap_or(1.0)).abs() > 1e-9;
+    set_line_settings(f, line_id, recipe, |s| s.clock = own.then_some(clock))
+}
+
+/// Run everything at one clock: drops every line's own clock, including those
+/// remembered for recipes not in the plan right now. Lines added later follow
+/// it too.
+pub fn set_all_clocks(f: &Factory, clock: f64) -> Factory {
+    let mut g = f.clone();
+    g.clock = ((clock - 1.0).abs() > 1e-9).then_some(clock);
+    for l in &mut g.lines {
+        l.settings.clock = None;
+    }
+    for s in g.line_settings.values_mut() {
+        s.clock = None;
+    }
+    g.line_settings.retain(|_, s| !s.is_empty());
+    g
+}
+
 pub fn add_line(f: &Factory, recipe: &str, machines: Option<f64>) -> Factory {
     let mut g = f.clone();
     g.lines.push(Line {
@@ -226,6 +249,33 @@ pub fn unlock_line(f: &Factory, line_id: &str) -> Factory {
     g
 }
 
+/// Can "lock all" pin this line? Skips lines the solver left at zero.
+pub fn lockable(line: &PlanLine) -> bool {
+    !line.locked && round6(line.machines) > 0.0
+}
+
+/// Pin every line at its current machine count.
+pub fn lock_all(f: &Factory, plan: &Plan) -> Factory {
+    plan.lines
+        .iter()
+        .filter(|pl| lockable(pl))
+        .fold(f.clone(), |g, pl| {
+            if is_auto(&pl.id) {
+                lock_line(&g, plan, &pl.id)
+            } else {
+                update_line(&g, &pl.id, |l| l.machines = Some(round6(pl.machines)))
+            }
+        })
+}
+
+/// Let the solver size every locked line again.
+pub fn unlock_all(f: &Factory) -> Factory {
+    f.lines
+        .iter()
+        .filter(|l| l.machines.is_some())
+        .fold(f.clone(), |g, l| unlock_line(&g, &l.id))
+}
+
 /// Switch modes. Going to manual freezes the current plan into locked lines.
 pub fn set_mode(f: &Factory, plan: &Plan, mode: Mode) -> Factory {
     if f.mode == mode {
@@ -284,8 +334,8 @@ pub fn regenerate(f: &Factory, plan: &Plan) -> Factory {
 }
 
 /// Start the plan over: standard recipes, default imports, no per-line
-/// settings or locked lines. Targets, name, notes, mode, objective and spacing
-/// stay. Undo brings everything back.
+/// settings or locked lines. Targets, name, notes, mode, objective, speed and
+/// spacing stay. Undo brings everything back.
 pub fn reset_plan(f: &Factory) -> Factory {
     let mut g = f.clone();
     g.recipe_choice.clear();

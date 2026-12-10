@@ -3,6 +3,7 @@
 
 pub mod edits;
 pub mod factory;
+pub mod graph;
 pub mod linemath;
 pub mod logistics;
 pub mod model;

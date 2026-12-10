@@ -1,4 +1,4 @@
-//! Factory page: header, targets, summary tiles, and the four views.
+//! Factory page: header, targets, summary tiles, and the views.
 
 use crate::app::{Action, Session, View};
 use crate::editor::Editor;
@@ -16,6 +16,7 @@ pub struct FactoryUi {
     pub collapsed: BTreeSet<String>,
     pub balance_sort: (usize, bool),
     pub balance_hide_zero: Option<bool>,
+    pub graph: crate::pages::graph::GraphUi,
 }
 
 pub fn edit(
@@ -142,6 +143,89 @@ pub fn order_lines(plan: &Plan) -> Vec<&PlanLine> {
     lines
 }
 
+/// One speed for the whole factory. Says so when some lines have their own,
+/// and offers to bring them back.
+fn speed_all(ui: &mut Ui, ed: &Editor, actions: &mut Vec<Action>) {
+    let clock = ed.factory.clock.unwrap_or(1.0);
+    let mut pct = clock * 100.0;
+    ui.label("Speed, all lines");
+    let r = ui
+        .add(
+            DragValue::new(&mut pct)
+                .range(MIN_CLOCK * 100.0..=MAX_CLOCK * 100.0)
+                .suffix("%")
+                .speed(1.0)
+                .max_decimals(4)
+                // Half-typed numbers would re-solve the plan at 2%, 25%…
+                .update_while_editing(false),
+        )
+        .accessible_name("Speed, all lines")
+        .on_hover_text(
+            "Sets every line to this clock speed, replacing any set one by one. \
+             New lines use it too. You can still change single lines afterwards. \
+             Locked lines keep their machine count, so they make more or less; \
+             Unlock all sizes them to the targets again.",
+        );
+    if r.changed() {
+        edit(actions, Some("clock-all".into()), move |f, _| {
+            set_all_clocks(f, pct / 100.0)
+        });
+    }
+    let differ = ed
+        .plan
+        .lines
+        .iter()
+        .filter(|l| (l.settings.clock.unwrap_or(1.0) - clock).abs() > 1e-9)
+        .count();
+    if differ > 0 {
+        let lines = if differ == 1 {
+            "line differs"
+        } else {
+            "lines differ"
+        };
+        ui.label(RichText::new(format!("{differ} {lines}")).weak());
+        if ui
+            .button(format!("Set all to {}", fmt::pct(Some(clock))))
+            .clicked()
+        {
+            edit(actions, None, move |f, _| set_all_clocks(f, clock));
+        }
+    }
+}
+
+/// Lock or unlock every line at once.
+fn lock_buttons(ui: &mut Ui, ed: &Editor, actions: &mut Vec<Action>) {
+    let f = &ed.factory;
+    if ui
+        .add_enabled(
+            ed.plan.lines.iter().any(lockable),
+            egui::Button::new("Lock all"),
+        )
+        .on_hover_text("Pin every line at its current machine count")
+        .on_disabled_hover_text("No unlocked lines")
+        .clicked()
+    {
+        edit(actions, None, lock_all);
+    }
+    // Without targets there is nothing to size lines to: they'd all drop to 0.
+    let any = f.lines.iter().any(|l| l.machines.is_some());
+    if ui
+        .add_enabled(
+            any && !f.targets.is_empty(),
+            egui::Button::new("Unlock all"),
+        )
+        .on_hover_text("Let the solver size every line to meet the targets")
+        .on_disabled_hover_text(if any {
+            "Add a target first, so the solver knows what to size lines for"
+        } else {
+            "No locked lines"
+        })
+        .clicked()
+    {
+        edit(actions, None, |f, _| unlock_all(f));
+    }
+}
+
 /// Per-line knobs shared by the Flow and Lines views.
 pub fn line_controls(
     ui: &mut Ui,
@@ -224,9 +308,8 @@ pub fn line_controls(
             .on_hover_text("Clock speed 1–250%. Power grows by clock^1.32.");
         if r.changed() {
             let (id, rid) = (id.clone(), rid.clone());
-            let clock = (pct - 100.0).abs() > 1e-9;
             edit(actions, Some(format!("{id}-clock")), move |f, _| {
-                set_line_settings(f, &id, &rid, |s| s.clock = clock.then_some(pct / 100.0))
+                set_line_clock(f, &id, &rid, pct / 100.0)
             });
         }
     }
@@ -292,11 +375,8 @@ pub fn line_controls(
     }
     if features.power && !compact {
         let sign = if line.power_mw < 0.0 { "+" } else { "" };
-        ui.label(
-            RichText::new(format!("{sign}{} MW", fmt::num(line.power_mw.abs())))
-                .monospace()
-                .weak(),
-        );
+        let text = format!("{sign}{} MW", fmt::num(line.power_mw.abs()));
+        ui.add(egui::Label::new(RichText::new(text).monospace().weak()).extend());
     }
     let id2 = id.clone();
     if ed.factory.mode == Mode::Target {
@@ -365,6 +445,21 @@ pub fn fix_buttons(ui: &mut Ui, ed: &Editor, actions: &mut Vec<Action>) {
 }
 
 impl FactoryUi {
+    /// The graph on its own, using the whole window.
+    pub fn show_graph_full(
+        &mut self,
+        ui: &mut Ui,
+        ed: &Editor,
+        pal: &Palette,
+        actions: &mut Vec<Action>,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&ed.factory.name).heading());
+            ui.label(RichText::new(crate::pages::graph::summary(ed)).weak());
+        });
+        crate::pages::graph::show(ui, ed, self, pal, actions);
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -466,7 +561,11 @@ impl FactoryUi {
                     edit(actions, None, move |f, _| Factory { optimize: opt, ..f.clone() });
                 }
             }
+            ui.separator();
+            lock_buttons(ui, ed, actions);
             if data.features.clock {
+                ui.separator();
+                speed_all(ui, ed, actions);
                 ui.separator();
                 ui.label("Spacing ×").on_hover_text("Foundations = floor area × spacing ÷ 64 m²");
                 let mut sp = f.spacing;
@@ -612,6 +711,7 @@ impl FactoryUi {
         ui.horizontal(|ui| {
             for (v, label) in [
                 (View::Flow, "Flow"),
+                (View::Graph, "Graph"),
                 (View::Lines, "Lines"),
                 (View::Balance, "Balance"),
                 (View::Buildings, "Buildings"),
@@ -635,6 +735,18 @@ impl FactoryUi {
 
         match view {
             View::Flow => crate::pages::flow::show(ui, ed, self, pal, actions),
+            View::Graph => {
+                // Use the rest of the window, however tall the header came out
+                // and wherever the page is scrolled to.
+                let window = ui.clip_rect();
+                let above = ui.cursor().top() - ui.min_rect().top();
+                let height = (window.height() - above - 44.0).max(460.0);
+                let width = (window.right() - ui.cursor().left() - 16.0).max(400.0);
+                ui.allocate_ui(egui::vec2(width, height), |ui| {
+                    ui.set_min_size(egui::vec2(width, height));
+                    crate::pages::graph::show(ui, ed, self, pal, actions);
+                });
+            }
             View::Lines => crate::pages::lines::show(ui, ed, pal, actions),
             View::Balance => crate::pages::tables::balance(ui, ed, self, pal, actions),
             View::Buildings => crate::pages::tables::buildings(ui, ed),

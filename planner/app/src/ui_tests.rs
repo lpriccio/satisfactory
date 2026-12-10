@@ -197,6 +197,144 @@ fn views_switch_and_render() {
 }
 
 #[test]
+fn one_speed_sets_every_line() {
+    let root = scratch("speed");
+    let mut h = harness(&root);
+    h.run();
+    h.get_by_label("pasta").click();
+    h.run();
+    h.get_by_label("Lines").click();
+    h.run();
+    let clocks = |h: &Harness<'static, PlannerApp>| -> Vec<f64> {
+        let plan = &h.state().editor.as_ref().unwrap().plan;
+        plan.lines
+            .iter()
+            .map(|l| l.settings.clock.unwrap_or(1.0))
+            .collect()
+    };
+    let type_into = |h: &mut Harness<'static, PlannerApp>, label: &str, text: &str| {
+        h.get_all_by_role_and_label(egui::accesskit::Role::SpinButton, label)
+            .next()
+            .unwrap()
+            .click();
+        h.run();
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.event(egui::Event::Text(text.into()));
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+    };
+    type_into(&mut h, "Speed, all lines", "250");
+    assert_eq!(clocks(&h), [2.5, 2.5, 2.5]);
+    assert!(h.query_by_label("Set all to 250%").is_none());
+
+    type_into(&mut h, "Clock speed", "100");
+    assert_eq!(clocks(&h).iter().filter(|c| **c == 1.0).count(), 1);
+    h.get_by_label("1 line differs");
+    h.get_by_label("Set all to 250%").click();
+    h.run();
+    assert_eq!(clocks(&h), [2.5, 2.5, 2.5]);
+}
+
+#[test]
+fn lock_all_and_unlock_all() {
+    let root = scratch("locks");
+    let mut h = harness(&root);
+    h.run();
+    stuck(&mut h);
+    h.get_all_by_label("Reset").next().unwrap().click();
+    h.run();
+    h.get_by_label("Lock all").click();
+    h.run();
+    {
+        let ed = h.state().editor.as_ref().unwrap();
+        assert!(!ed.factory.lines.is_empty());
+        assert!(ed.factory.lines.iter().all(|l| l.machines.is_some()));
+    }
+    h.get_by_label("Unlock all").click();
+    h.run();
+    assert!(h.state().editor.as_ref().unwrap().factory.lines.is_empty());
+}
+
+#[test]
+fn graph_edits_the_plan() {
+    use crate::pages::graph::Node;
+    let root = scratch("graph");
+    let mut h = harness(&root);
+    h.run();
+    h.get_by_label("New factory").click();
+    h.run();
+    h.state_mut().editor.as_mut().unwrap().apply(
+        Box::new(|f, _| {
+            let mut g = f.clone();
+            g.targets = vec![planner_core::Target {
+                item: "IronPlateReinforced".into(),
+                rate: 5.0,
+            }];
+            g
+        }),
+        None,
+    );
+    h.run();
+    h.get_by_label("Graph").click();
+    h.run();
+    // Lines, imports and targets are all nodes.
+    h.get_by_label("Iron Plate");
+    h.get_by_label("Import Iron Ore");
+    h.get_by_label("Target Reinforced Iron Plate");
+
+    // Change a recipe from the node itself. Its id changes with it, and the
+    // selection follows.
+    h.get_by_label("Screws").click();
+    h.run();
+    h.get_by_label("Change recipe: Screws").click();
+    h.run();
+    h.get_by_label("Alternate: Cast Screws  (alternate)")
+        .click();
+    h.run();
+    let plan = |h: &Harness<'static, PlannerApp>| h.state().editor.as_ref().unwrap().plan.clone();
+    let cast = plan(&h)
+        .lines
+        .iter()
+        .find(|l| l.recipe.contains("Screw"))
+        .unwrap()
+        .clone();
+    assert!(cast.recipe.starts_with("Alternate"), "{}", cast.recipe);
+    let selected = |h: &Harness<'static, PlannerApp>| h.state().factory_ui.graph.selected.clone();
+    assert_eq!(selected(&h), Some(Node::Line(cast.id.clone())));
+
+    // The panel has the list's other controls: lock it, and it's still selected.
+    h.get_by_label("Lock").click();
+    h.run();
+    let locked = plan(&h).lines.iter().find(|l| l.locked).unwrap().clone();
+    assert_eq!(locked.recipe, cast.recipe);
+    assert_eq!(selected(&h), Some(Node::Line(locked.id)));
+
+    // One item's own graph, then the whole factory again.
+    h.get_by_label("Show only this").click();
+    h.run();
+    h.get_by_label("Import Iron Ore");
+    assert!(h.query_by_label("Iron Plate").is_none());
+    h.get_by_label("Where it goes").click();
+    h.run();
+    assert!(h.query_by_label("Import Iron Ore").is_none());
+    h.get_by_label("Target Reinforced Iron Plate");
+    h.get_by_label("Show whole factory").click();
+    h.run();
+
+    // Esc closes the panel, then leaves full window.
+    h.get_by_label("Full window").click();
+    h.run();
+    assert!(h.query_by_label("Notes").is_none());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert_eq!(selected(&h), None);
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().factory_ui.graph.full);
+}
+
+#[test]
 fn delete_asks_first() {
     let root = scratch("delete");
     let mut h = harness(&root);
@@ -299,7 +437,7 @@ fn every_symbol_we_use_has_a_glyph() {
     });
     crate::fonts::install(&h.ctx);
     h.run();
-    let missing: String = "·×÷–—“”…−²"
+    let missing: String = "·×÷–—“”…−²→"
         .chars()
         .filter(|&c| {
             !h.ctx

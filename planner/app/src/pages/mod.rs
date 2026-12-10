@@ -1,5 +1,6 @@
 pub mod factory;
 pub mod flow;
+pub mod graph;
 pub mod home;
 pub mod lines;
 pub mod logistics;

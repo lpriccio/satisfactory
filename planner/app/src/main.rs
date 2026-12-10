@@ -3,7 +3,7 @@
 //!
 //!   cargo run --release -p planner-app
 //!
-//!   planner [--game satisfactory|factorio|dsp] [--view flow|lines|balance|buildings] [factory-id]
+//!   planner [--game satisfactory|factorio|dsp] [--view flow|graph|lines|balance|buildings] [factory-id]
 //!   planner --page trains|drones|trucks|todo
 //!
 //! opens straight to a factory (its id is the file name under factories/<game>/),
@@ -58,6 +58,7 @@ fn parse_args() -> Result<Launch, String> {
             "--view" => {
                 launch.view = Some(match args.next().as_deref() {
                     Some("flow") => app::View::Flow,
+                    Some("graph") => app::View::Graph,
                     Some("lines") => app::View::Lines,
                     Some("balance") => app::View::Balance,
                     Some("buildings") => app::View::Buildings,
@@ -75,7 +76,7 @@ fn parse_args() -> Result<Launch, String> {
                 })
             }
             "-h" | "--help" => {
-                return Err("usage: planner [--game satisfactory|factorio|dsp] [--view flow|lines|balance|buildings] [factory-id]\n       planner --page trains|drones|trucks|todo".into());
+                return Err("usage: planner [--game satisfactory|factorio|dsp] [--view flow|graph|lines|balance|buildings] [factory-id]\n       planner --page trains|drones|trucks|todo".into());
             }
             id => launch.factory = Some(id.to_string()),
         }

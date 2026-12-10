@@ -334,6 +334,9 @@ pub struct Factory {
     pub lines: Vec<Line>,
     #[serde(default)]
     pub imports: FactoryImports,
+    /// Clock for every line without its own (Satisfactory, 1 = 100%).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<f64>,
     /// Floor spacing factor for foundation counts (Satisfactory).
     #[serde(default = "default_spacing")]
     pub spacing: f64,

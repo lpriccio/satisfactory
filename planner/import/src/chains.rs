@@ -531,6 +531,7 @@ pub fn migrate_chain(
             edges: vec![],
             exclude: vec![],
         },
+        clock: None,
         spacing: 4.0,
         updated_at: iso(chain.updated_at.as_deref(), &created_at),
         created_at,

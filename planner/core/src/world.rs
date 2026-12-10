@@ -102,6 +102,7 @@ pub fn world_to_factory(world: &World, members: &[Member]) -> Factory {
         line_settings: BTreeMap::new(),
         lines,
         imports: FactoryImports::default(),
+        clock: None,
         spacing: members.first().map_or(4.0, |m| m.factory.spacing),
         created_at: now.clone(),
         updated_at: now,

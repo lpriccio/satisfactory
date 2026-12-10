@@ -373,3 +373,84 @@ fn worlds_scale_sum_and_flatten() {
     assert_close!(pf.power_mw, t.power_mw);
     assert_close!(pf.item("IronPlate").surplus, 40.0);
 }
+
+#[test]
+fn one_speed_for_every_line() {
+    let d = mini();
+    let mut f = factory(&d);
+    f.targets = vec![target("IronPlate", 100.0)];
+    f = set_line_clock(&f, "r:IronPlate", "IronPlate", 0.5);
+    f = set_line_settings(&f, "r:IngotIron", "IngotIron", |s| s.sloops = Some(1));
+    // A clock remembered for a recipe the plan isn't using goes too.
+    f = set_line_clock(&f, "r:Silica", "Silica", 0.5);
+    f = add_line(&f, "IngotCopper", Some(1.0));
+    let copper = f.lines[0].id.clone();
+    f = set_line_clock(&f, &copper, "IngotCopper", 0.5);
+
+    let g = set_all_clocks(&f, 2.5);
+    let p = solve(&d, &g);
+    assert!(p.lines.iter().all(|l| l.settings.clock == Some(2.5)));
+    assert_close!(machines(&p, "IronPlate"), 2.0);
+    assert_close!(p.line(&copper).unwrap().rate("CopperIngot"), 75.0);
+    // Only clocks are cleared; the sloop stays.
+    assert_eq!(g.line_settings.keys().collect::<Vec<_>>(), ["IngotIron"]);
+
+    // New recipes follow it, in either mode.
+    let mut more = g.clone();
+    more.targets.push(target("Silica", 37.5 * 2.5));
+    assert_close!(machines(&solve(&d, &more), "Silica"), 1.0);
+    let manual = solve(&d, &set_mode(&g, &p, Mode::Manual));
+    assert_close!(machines(&manual, "IronPlate"), 2.0);
+    assert_close!(produced(&manual, "IronPlate"), 100.0);
+
+    // One line can still differ, even at 100%, and can go back to following.
+    let one = set_line_clock(&g, "r:IronPlate", "IronPlate", 1.0);
+    let p1 = solve(&d, &one);
+    assert_close!(machines(&p1, "IronPlate"), 5.0);
+    assert_eq!(p1.line("r:IngotIron").unwrap().settings.clock, Some(2.5));
+    assert_eq!(set_line_clock(&one, "r:IronPlate", "IronPlate", 2.5), g);
+    assert_eq!(set_all_clocks(&one, 2.5), g);
+
+    // Back to 100% leaves nothing behind in the file.
+    let back = serde_json::to_string(&set_all_clocks(&g, 1.0)).unwrap();
+    assert!(!back.contains("clock"));
+}
+
+#[test]
+fn lock_and_unlock_every_line() {
+    let d = mini();
+    let mut f = factory(&d);
+    f.targets = vec![target("AluminumPlate", 60.0)];
+    f.imports.edges = strings(&["CopperIngot>r:AluminumSheet"]);
+    f = set_line_settings(&f, "r:AluminumSheet", "AluminumSheet", |s| {
+        s.sloops = Some(1)
+    });
+    let p = solve(&d, &f);
+    let locked = lock_all(&f, &p);
+    let lp = solve(&d, &locked);
+    assert_eq!(locked.lines.len(), p.lines.len());
+    assert!(!lp.lines.iter().any(lockable));
+    assert_close!((lp.machines - p.machines).abs() + 1.0, 1.0 + 0.0);
+
+    // At a new speed, locked lines keep their counts; unlocked ones shrink.
+    let fast = set_all_clocks(&locked, 2.5);
+    assert_close!(produced(&solve(&d, &fast), "AluminumPlate"), 150.0);
+    let open = unlock_all(&fast);
+    let op = solve(&d, &open);
+    assert!(open.lines.is_empty());
+    assert_close!(produced(&op, "AluminumPlate"), 60.0);
+    assert_close!(op.machines, p.machines / 2.5);
+    // Imports and sloops survive the round trip.
+    assert_eq!(unlock_all(&locked), f);
+
+    // Manual mode keeps the lines and sizes them in place.
+    let m = unlock_all(&set_mode(&f, &p, Mode::Manual));
+    assert_eq!(m.lines.len(), p.lines.len());
+    let mp = solve(&d, &m);
+    assert_close!(produced(&mp, "AluminumPlate"), 60.0);
+    assert!(lock_all(&m, &mp).lines.iter().all(|l| l.machines.is_some()));
+}
+
+fn produced(p: &Plan, item: &str) -> f64 {
+    p.item(item).produced
+}

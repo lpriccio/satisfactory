@@ -95,7 +95,6 @@ fn line_card(
 ) {
     let data = &ed.data;
     let plan = &ed.plan;
-    let f = &ed.factory;
     let recipe = &data.recipes[&line.recipe];
     let open = !st.collapsed.contains(&line.id);
     egui::Frame::group(ui.style())
@@ -110,38 +109,7 @@ fn line_card(
                         st.collapsed.remove(&line.id);
                     }
                 }
-                let item = main_item(data, line);
-                let options = recipe_options_for(data, &item);
-                if options.len() > 1 && !(line.auto && f.optimize) {
-                    let combo = egui::ComboBox::from_id_salt(("recipe", &line.id))
-                        .selected_text(RichText::new(&recipe.name).strong())
-                        .width(260.0)
-                        .show_ui(ui, |ui| {
-                            for o in &options {
-                                let text = if o.hint.is_empty() {
-                                    o.label.clone()
-                                } else {
-                                    format!("{}  ({})", o.label, o.hint)
-                                };
-                                if ui.selectable_label(o.id == line.recipe, text).clicked()
-                                    && o.id != line.recipe
-                                {
-                                    let (rid, item, id, auto) =
-                                        (o.id.clone(), item.clone(), line.id.clone(), line.auto);
-                                    edit(actions, None, move |f, _| {
-                                        if auto {
-                                            set_recipe_choice(f, &item, Some(&rid))
-                                        } else {
-                                            update_line(f, &id, |l| l.recipe = rid)
-                                        }
-                                    });
-                                }
-                            }
-                        });
-                    combo.response.accessible_name("Recipe");
-                } else {
-                    ui.label(RichText::new(&recipe.name).strong());
-                }
+                recipe_combo(ui, ed, line, actions, 260.0);
                 if recipe.alternate {
                     ui.label(RichText::new("alt").small().weak());
                 }
@@ -229,7 +197,55 @@ fn line_card(
         });
 }
 
-fn import_toggle(
+/// Can this line's recipe be chosen by hand?
+pub fn can_pick_recipe(ed: &Editor, line: &PlanLine) -> bool {
+    !(line.auto && ed.factory.optimize)
+        && recipe_options_for(&ed.data, &main_item(&ed.data, line)).len() > 1
+}
+
+/// Every recipe for what a line makes; picking one switches the line to it.
+pub fn recipe_list(ui: &mut Ui, ed: &Editor, line: &PlanLine, actions: &mut Vec<Action>) {
+    let item = main_item(&ed.data, line);
+    for o in recipe_options_for(&ed.data, &item) {
+        let text = if o.hint.is_empty() {
+            o.label.clone()
+        } else {
+            format!("{}  ({})", o.label, o.hint)
+        };
+        if ui.selectable_label(o.id == line.recipe, text).clicked() && o.id != line.recipe {
+            let (rid, item, id, auto) = (o.id, item.clone(), line.id.clone(), line.auto);
+            edit(actions, None, move |f, _| {
+                if auto {
+                    set_recipe_choice(f, &item, Some(&rid))
+                } else {
+                    update_line(f, &id, |l| l.recipe = rid)
+                }
+            });
+        }
+    }
+}
+
+/// The recipe as a dropdown, or just its name when there's nothing to pick.
+pub fn recipe_combo(
+    ui: &mut Ui,
+    ed: &Editor,
+    line: &PlanLine,
+    actions: &mut Vec<Action>,
+    width: f32,
+) {
+    let name = RichText::new(&ed.data.recipes[&line.recipe].name).strong();
+    if can_pick_recipe(ed, line) {
+        let combo = egui::ComboBox::from_id_salt(("recipe", &line.id))
+            .selected_text(name)
+            .width(width)
+            .show_ui(ui, |ui| recipe_list(ui, ed, line, actions));
+        combo.response.accessible_name("Recipe");
+    } else {
+        ui.label(name);
+    }
+}
+
+pub fn import_toggle(
     ui: &mut Ui,
     ed: &Editor,
     item: &str,
@@ -258,7 +274,7 @@ fn import_toggle(
     }
 }
 
-fn unbalanced_panel(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) {
+pub fn unbalanced_panel(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) {
     let data = &ed.data;
     let short: Vec<&PlanItem> = ed
         .plan

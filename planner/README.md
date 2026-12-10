@@ -32,7 +32,14 @@ README; set `PLANNER_ROOT` to use another folder (it must hold `data/` and
   and grid power are imported by default. Items nothing can make from scratch
   (crude oil, water) can't be un-imported, so a plan can't paint itself into
   that corner.
-- **Satisfactory details.** Clock 1–250% (power × clock^1.32), somersloops
+- **Graph.** The Flow list as a directed graph: a node per line, an arrow per
+  item, imports on the left and targets on the right. Change a recipe from the
+  arrow on its node, or click a node for the rest of its settings. **Show**
+  narrows it to what goes into one item, or where that item goes. Drag to move,
+  scroll to zoom, hover to see rates.
+- **Satisfactory details.** Clock 1–250% (power × clock^1.32), per line or for
+  every line at once with **Speed, all lines** at the top (locked lines keep
+  their machine count and make more; **Unlock all** re-sizes them); somersloops
   (output × (1 + n/slots), power × that squared), generators (un-import power
   to have them built), floor area, and foundations = area × spacing ÷ 64 m²
   (spacing 4 by default).

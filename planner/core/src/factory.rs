@@ -75,6 +75,7 @@ pub fn new_factory(game: GameId, settings: &GameSettings, name: &str, mode: Mode
         line_settings: BTreeMap::new(),
         lines: vec![],
         imports: FactoryImports::default(),
+        clock: None,
         spacing: settings.spacing,
         created_at: now.clone(),
         updated_at: now,
