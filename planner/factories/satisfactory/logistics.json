@@ -377,7 +377,7 @@
         {
           "id": "dtn0gxwsvf0g",
           "dir": "out",
-          "item": "Tanks",
+          "item": "GasTank",
           "rate": 0.0
         }
       ]
@@ -597,20 +597,6 @@
           "slot": "H",
           "dir": "out",
           "item": "Rubber",
-          "rate": 600.0
-        },
-        {
-          "id": "wuyizk5zjsud",
-          "slot": "A",
-          "dir": "out",
-          "item": "Rubber*",
-          "rate": 600.0
-        },
-        {
-          "id": "ejk8rbkir89p",
-          "slot": "B",
-          "dir": "out",
-          "item": "Rubber*",
           "rate": 600.0
         },
         {
@@ -889,6 +875,13 @@
           "dir": "out",
           "item": "Wire",
           "rate": 600.0
+        },
+        {
+          "id": "ee7zlcdb4dhh",
+          "slot": "A",
+          "dir": "out",
+          "item": "OreGold",
+          "rate": 1200.0
         }
       ]
     },
@@ -2161,5 +2154,5 @@
       "done": false
     }
   ],
-  "updatedAt": "2026-10-20T12:56:54.329Z"
+  "updatedAt": "2026-10-21T22:05:40.831Z"
 }

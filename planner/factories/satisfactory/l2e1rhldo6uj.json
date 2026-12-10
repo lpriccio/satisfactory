@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "id": "l2e1rhldo6uj",
+  "game": "satisfactory",
+  "name": "Da Big One",
+  "mode": "target",
+  "objective": "min-raw",
+  "targets": [
+    {
+      "item": "SpaceElevatorPart_12",
+      "rate": 20.0
+    },
+    {
+      "item": "SpaceElevatorPart_10",
+      "rate": 20.0
+    },
+    {
+      "item": "SpaceElevatorPart_9",
+      "rate": 20.0
+    },
+    {
+      "item": "SpaceElevatorPart_11",
+      "rate": 4.0
+    }
+  ],
+  "recipeChoice": {
+    "AluminaSolution": "Alternate_SloppyAlumina",
+    "AluminumCasing": "AluminumCasing",
+    "AluminumIngot": "PureAluminumIngot",
+    "AluminumScrap": "Alternate_ElectroAluminumScrap",
+    "Cable": "Alternate_CoatedCable",
+    "Cement": "Alternate_WetConcrete",
+    "CircuitBoard": "Alternate_CircuitBoard_2",
+    "CircuitBoardHighSpeed": "Alternate_AILimiter_Plastic",
+    "Computer": "Alternate_Computer_1",
+    "CopperIngot": "Alternate_PureCopperIngot",
+    "CopperSheet": "Alternate_SteamedCopperSheet",
+    "Diamond": "Alternate_Diamond_Cloudy",
+    "GoldIngot": "Alternate_PureCateriumIngot",
+    "HighSpeedWire": "Alternate_Quickwire",
+    "IronIngot": "Alternate_IronIngot_Basic",
+    "IronPlate": "Alternate_CoatedIronPlate",
+    "IronPlateReinforced": "Alternate_ReinforcedIronPlate_2",
+    "IronScrew": "Alternate_Screw_2",
+    "LiquidFuel": "Alternate_DilutedFuel",
+    "ModularFrame": "Alternate_ModularFrame",
+    "ModularFrameHeavy": "Alternate_ModularFrameHeavy",
+    "Plastic": "Alternate_Plastic_1",
+    "QuartzCrystal": "Alternate_PureQuartzCrystal",
+    "Rotor": "Alternate_Rotor",
+    "Rubber": "Alternate_RecycledRubber",
+    "SteelIngot": "Alternate_IngotSteel_1",
+    "SteelPipe": "Alternate_SteelPipe_Molded",
+    "Wire": "Alternate_Wire_1"
+  },
+  "lineSettings": {},
+  "lines": [],
+  "imports": {
+    "items": [],
+    "edges": [],
+    "exclude": []
+  },
+  "clock": 2.5,
+  "spacing": 4.0,
+  "createdAt": "2026-12-10T14:57:46.569Z",
+  "updatedAt": "2026-12-10T15:27:35.457Z"
+}
