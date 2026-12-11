@@ -38,7 +38,7 @@
     "Diamond": "Alternate_Diamond_Cloudy",
     "GoldIngot": "Alternate_PureCateriumIngot",
     "HighSpeedWire": "Alternate_Quickwire",
-    "IronIngot": "Alternate_IronIngot_Basic",
+    "IronIngot": "IngotIron",
     "IronPlate": "Alternate_CoatedIronPlate",
     "IronPlateReinforced": "Alternate_ReinforcedIronPlate_2",
     "IronScrew": "Alternate_Screw_2",
@@ -53,8 +53,37 @@
     "SteelPipe": "Alternate_SteelPipe_Molded",
     "Wire": "Alternate_Wire_1"
   },
-  "lineSettings": {},
-  "lines": [],
+  "lineSettings": {
+    "IngotSAM": {
+      "built": 12.0
+    }
+  },
+  "lines": [
+    {
+      "id": "ipj7be52d9v5",
+      "recipe": "Nitrogen_Caterium",
+      "machines": null,
+      "rate": 1350.0
+    },
+    {
+      "id": "arnxz0kbuhqj",
+      "recipe": "Caterium_Quartz",
+      "machines": null,
+      "rate": 1445.0
+    },
+    {
+      "id": "xzjrmq0ub7op",
+      "recipe": "Coal_Iron",
+      "machines": null,
+      "rate": 304.0
+    },
+    {
+      "id": "7k19gazbo33p",
+      "recipe": "Bauxite_Caterium",
+      "machines": null,
+      "rate": 500.0
+    }
+  ],
   "imports": {
     "items": [],
     "edges": [],
@@ -63,5 +92,5 @@
   "clock": 2.5,
   "spacing": 4.0,
   "createdAt": "2026-12-10T14:57:46.569Z",
-  "updatedAt": "2026-12-10T15:27:35.457Z"
+  "updatedAt": "2026-12-11T20:18:55.499Z"
 }
