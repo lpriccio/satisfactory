@@ -76,6 +76,7 @@ pub fn new_factory(game: GameId, settings: &GameSettings, name: &str, mode: Mode
         lines: vec![],
         imports: FactoryImports::default(),
         clock: None,
+        notes_by_node: Default::default(),
         spacing: settings.spacing,
         created_at: now.clone(),
         updated_at: now,

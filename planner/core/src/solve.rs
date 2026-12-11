@@ -167,7 +167,7 @@ pub fn build_lines(
     // auto line of the same recipe for demand beyond it.
     let mut have: BTreeSet<String> = lines
         .iter()
-        .filter(|l| l.machines.is_none())
+        .filter(|l| l.machines.is_none() && !l.by_rate())
         .map(|l| l.recipe.clone())
         .collect();
     let mut seen = BTreeSet::new();
@@ -201,8 +201,7 @@ pub fn build_lines(
                 id,
                 recipe: rid,
                 settings,
-                machines: None,
-                note: None,
+                ..Default::default()
             });
         }
     }
@@ -312,6 +311,35 @@ struct Work {
     locked: Option<f64>,
 }
 
+/// Machines for a line with a fixed output rate, or one that follows another.
+fn rate_machines(data: &GameData, work: &[Work], i: usize, depth: usize) -> f64 {
+    let wk = &work[i];
+    if !wk.line.by_rate() {
+        return wk.locked.unwrap_or(0.0);
+    }
+    let Some(item) = data.recipes[&wk.line.recipe].outputs.first() else {
+        return 0.0;
+    };
+    let own = wk.per.rates.get(&item.item).copied().unwrap_or(0.0);
+    let parent = wk
+        .line
+        .feeds
+        .as_ref()
+        .and_then(|p| work.iter().position(|w| &w.line.id == p));
+    let want = match parent {
+        Some(p) if depth > 0 => {
+            let eats = -work[p].per.rates.get(&item.item).copied().unwrap_or(0.0);
+            eats.max(0.0) * rate_machines(data, work, p, depth - 1)
+        }
+        _ => wk.line.rate.unwrap_or(0.0),
+    };
+    if own > 1e-9 && want.is_finite() {
+        want.max(0.0) / own
+    } else {
+        0.0
+    }
+}
+
 pub fn solve_factory(data: &GameData, f: &Factory, settings: &GameSettings) -> Plan {
     let mut warnings = vec![];
     for l in &f.lines {
@@ -341,6 +369,13 @@ pub fn solve_factory(data: &GameData, f: &Factory, settings: &GameSettings) -> P
             }
         })
         .collect();
+    let by_rate: Vec<(usize, f64)> = (0..work.len())
+        .filter(|&i| work[i].line.by_rate())
+        .map(|i| (i, rate_machines(data, &work, i, work.len())))
+        .collect();
+    for (i, m) in by_rate {
+        work[i].locked = Some(m);
+    }
     for wk in &mut work {
         if wk.locked.is_none() {
             wk.col = Some(lp.col(
@@ -488,6 +523,8 @@ pub fn solve_factory(data: &GameData, f: &Factory, settings: &GameSettings) -> P
                 .map_or_else(|| "?".into(), |b| b.id.clone()),
             machines,
             locked: wk.locked.is_some(),
+            by_rate: wk.line.by_rate(),
+            feeds: wk.line.feeds.clone(),
             auto: wk.auto,
             settings: wk.line.settings.clone(),
             rates: wk
@@ -674,6 +711,7 @@ pub fn can_produce(data: &GameData, item: &str) -> bool {
                 exclude: vec![item.into()],
             },
             clock: None,
+            notes_by_node: Default::default(),
             spacing: 4.0,
             created_at: String::new(),
             updated_at: String::new(),

@@ -77,9 +77,16 @@ pub fn world_to_factory(world: &World, members: &[Member]) -> Factory {
             lines.push(Line {
                 id: new_id(),
                 recipe: pl.recipe.clone(),
-                settings: pl.settings.clone(),
+                settings: LineSettings {
+                    note: Some(match &pl.settings.note {
+                        Some(n) => format!("from {}{scale}: {n}", m.factory.name),
+                        None => format!("from {}{scale}", m.factory.name),
+                    }),
+                    ..pl.settings.clone()
+                },
                 machines: Some(pl.machines * m.multiplier),
-                note: Some(format!("from {}{scale}", m.factory.name)),
+                rate: None,
+                feeds: None,
             });
         }
     }
@@ -102,6 +109,7 @@ pub fn world_to_factory(world: &World, members: &[Member]) -> Factory {
         line_settings: BTreeMap::new(),
         lines,
         imports: FactoryImports::default(),
+        notes_by_node: BTreeMap::new(),
         clock: None,
         spacing: members.first().map_or(4.0, |m| m.factory.spacing),
         created_at: now.clone(),

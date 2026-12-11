@@ -335,6 +335,112 @@ fn graph_edits_the_plan() {
 }
 
 #[test]
+fn convert_quartz_to_nitrogen() {
+    let root = scratch("convert");
+    let mut h = harness(&root);
+    h.run();
+    h.get_by_label("New factory").click();
+    h.run();
+    h.state_mut().editor.as_mut().unwrap().apply(
+        Box::new(|f, _| {
+            let mut g = f.clone();
+            g.targets = vec![planner_core::Target {
+                item: "CoolingSystem".into(),
+                rate: 12.0,
+            }];
+            g
+        }),
+        None,
+    );
+    h.run();
+    h.get_by_label("Graph").click();
+    h.run();
+    let before = h.state().editor.as_ref().unwrap().plan.clone();
+    h.get_by_label("Import Nitrogen Gas").click();
+    h.run();
+    h.get_by_label("Convert…").click();
+    h.run();
+    h.get_by_label("Raw Quartz, via Caterium Ore").click();
+    h.run();
+    let plan = h.state().editor.as_ref().unwrap().plan.clone();
+    assert_eq!(plan.lines.iter().filter(|l| l.by_rate).count(), 2);
+    let more = |i: &str| plan.item(i).imported - before.item(i).imported;
+    assert!((more("RawQuartz") - 120.0).abs() < 1e-6);
+    assert!((more("NitrogenGas") + 120.0).abs() < 1e-6);
+    // Both are nodes, and the import's panel has the rate.
+    h.get_all_by_label("Caterium Ore (Quartz)").next().unwrap();
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Output rate");
+    h.get_by_label("Remove").click();
+    h.run();
+    assert!(h.state().editor.as_ref().unwrap().factory.lines.is_empty());
+
+    // The Flow list has it too.
+    h.get_by_label("Flow").click();
+    h.run();
+    assert!(h.get_all_by_label("Convert…").count() > 1);
+}
+
+#[test]
+fn mark_lines_done() {
+    let root = scratch("done");
+    let mut h = harness(&root);
+    h.run();
+    h.get_by_label("pasta").click();
+    h.run();
+    let done = |h: &Harness<'static, PlannerApp>| {
+        let plan = &h.state().editor.as_ref().unwrap().plan;
+        let built = |l: &&planner_core::PlanLine| l.built() == planner_core::Built::Done;
+        plan.lines.iter().filter(built).count()
+    };
+    h.get_all_by_label("Done").next().unwrap().click();
+    h.run();
+    assert_eq!(done(&h), 1);
+    h.get_by_label("1 of 3 lines done");
+    h.get_by_label("Lines").click();
+    h.run();
+    assert_eq!(h.get_all_by_label("Done").count(), 3);
+    // Right-click does it on the graph, both ways.
+    h.get_by_label("Graph").click();
+    h.run();
+    h.get_by_label("Nuclear Pasta").click_secondary();
+    h.run();
+    let after = done(&h);
+    h.get_by_label("Nuclear Pasta").click_secondary();
+    h.run();
+    assert_eq!(done(&h).abs_diff(after), 1);
+}
+
+#[test]
+fn notes_on_graph_nodes() {
+    let root = scratch("notes");
+    let mut h = harness(&root);
+    h.run();
+    h.get_by_label("pasta").click();
+    h.run();
+    h.get_by_label("Graph").click();
+    h.run();
+    for node in ["Nuclear Pasta", "Import Copper Ore"] {
+        h.get_by_label(node).click();
+        h.run();
+        h.get_by_label("Note").click();
+        h.run();
+        h.get_by_label("Note").type_text("by the lift");
+        h.run();
+        h.key_press(egui::Key::Escape);
+        h.run();
+    }
+    let ed = h.state().editor.as_ref().unwrap();
+    let line = ed
+        .plan
+        .lines
+        .iter()
+        .find(|l| l.recipe == "SpaceElevatorPart_9")
+        .unwrap();
+    assert_eq!(line.settings.note.as_deref(), Some("by the lift"));
+    assert_eq!(ed.factory.notes_by_node["import:OreCopper"], "by the lift");
+}
+
+#[test]
 fn delete_asks_first() {
     let root = scratch("delete");
     let mut h = harness(&root);

@@ -32,6 +32,14 @@ README; set `PLANNER_ROOT` to use another folder (it must hold `data/` and
   and grid power are imported by default. Items nothing can make from scratch
   (crude oil, water) can't be un-imported, so a plan can't paint itself into
   that corner.
+- **Done.** Tick **Done** on a line (or right-click its node in Graph) once it's
+  built. Done lines turn blue. If the plan later needs more machines than you
+  had when you ticked it, the line turns yellow and says how many are missing.
+- **Converting resources.** The solver never makes a resource you'd normally
+  import. To turn one into another, use **Convert…** on an import (in Flow or
+  Graph): pick where it comes from, then set the rate. It comes off the import.
+  Two-step routes (Raw Quartz → Caterium Ore → Nitrogen Gas) add both lines,
+  and the first step follows the second.
 - **Graph.** The Flow list as a directed graph: a node per line, an arrow per
   item, imports on the left and targets on the right. Change a recipe from the
   arrow on its node, or click a node for the rest of its settings. **Show**

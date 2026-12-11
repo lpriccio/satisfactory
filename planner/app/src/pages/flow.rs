@@ -4,11 +4,13 @@
 use crate::app::Action;
 use crate::editor::Editor;
 use crate::fmt;
+use crate::pages::convert::convert_menu;
 use crate::pages::factory::{
     FactoryUi, edit, line_controls, line_label, main_item, order_lines, recipe_options_for,
 };
 use crate::widgets::{Palette, chip, heading_small};
 use eframe::egui::{self, RichText, Ui};
+use planner_core::convert::change_recipe;
 use planner_core::edits::*;
 use planner_core::solve::item_name;
 use planner_core::*;
@@ -27,19 +29,20 @@ pub fn show(
     ui.horizontal_top(|ui| {
         // --- side: imports and surplus ---
         ui.vertical(|ui| {
-            ui.set_width(230.0);
+            ui.set_width(244.0);
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(208.0);
+                ui.set_width(222.0);
                 heading_small(ui, "Imports");
                 let mut imports: Vec<&PlanItem> = plan.items.values().filter(|p| p.item != POWER && p.imported > 1e-6).collect();
                 imports.sort_by(|a, b| b.imported.total_cmp(&a.imported));
                 if imports.is_empty() {
                     ui.label(RichText::new("Nothing imported.").weak());
                 }
-                egui::Grid::new("imports").num_columns(2).striped(true).show(ui, |ui| {
+                egui::Grid::new("imports").num_columns(3).striped(true).show(ui, |ui| {
                     for p in imports {
                         ui.label(item_name(data, &p.item));
                         ui.label(RichText::new(fmt::num(p.imported)).monospace().color(pal.import));
+                        convert_menu(ui, ed, &p.item, actions);
                         ui.end_row();
                     }
                 });
@@ -97,7 +100,13 @@ fn line_card(
     let plan = &ed.plan;
     let recipe = &data.recipes[&line.recipe];
     let open = !st.collapsed.contains(&line.id);
+    let stroke = match line.built() {
+        Built::Done => egui::Stroke::new(2.0, pal.done),
+        Built::Short(_) => egui::Stroke::new(2.0, pal.warn),
+        Built::No => ui.visuals().widgets.noninteractive.bg_stroke,
+    };
     egui::Frame::group(ui.style())
+        .stroke(stroke)
         .inner_margin(8.0)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -115,15 +124,24 @@ fn line_card(
                 }
                 if !line.auto {
                     ui.label(
-                        RichText::new(if line.locked { "locked" } else { "sized" })
-                            .small()
-                            .color(pal.accent),
+                        RichText::new(if line.by_rate {
+                            "manual"
+                        } else if line.locked {
+                            "locked"
+                        } else {
+                            "sized"
+                        })
+                        .small()
+                        .color(pal.accent),
                     )
                     .on_hover_text("Typed or locked by you");
                 }
                 ui.add_space(12.0);
                 line_controls(ui, ed, line, actions, false);
             });
+            if let Some(note) = &line.settings.note {
+                ui.label(RichText::new(note).weak().italics());
+            }
             if !open {
                 return;
             }
@@ -214,11 +232,12 @@ pub fn recipe_list(ui: &mut Ui, ed: &Editor, line: &PlanLine, actions: &mut Vec<
         };
         if ui.selectable_label(o.id == line.recipe, text).clicked() && o.id != line.recipe {
             let (rid, item, id, auto) = (o.id, item.clone(), line.id.clone(), line.auto);
+            let d = ed.data.clone();
             edit(actions, None, move |f, _| {
                 if auto {
                     set_recipe_choice(f, &item, Some(&rid))
                 } else {
-                    update_line(f, &id, |l| l.recipe = rid)
+                    change_recipe(&d, f, &id, &rid)
                 }
             });
         }

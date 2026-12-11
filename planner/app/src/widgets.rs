@@ -142,6 +142,8 @@ pub struct Palette {
     pub warn: Color32,
     pub bad: Color32,
     pub import: Color32,
+    /// Built in the game. A deeper blue than imports.
+    pub done: Color32,
 }
 
 pub fn palette(dark: bool, accent: Color32) -> Palette {
@@ -152,6 +154,7 @@ pub fn palette(dark: bool, accent: Color32) -> Palette {
             warn: Color32::from_rgb(0xe7, 0xb8, 0x4b),
             bad: Color32::from_rgb(0xef, 0x6b, 0x6b),
             import: Color32::from_rgb(0x6c, 0xb4, 0xee),
+            done: Color32::from_rgb(0x3f, 0x7d, 0xff),
         }
     } else {
         Palette {
@@ -160,6 +163,7 @@ pub fn palette(dark: bool, accent: Color32) -> Palette {
             warn: Color32::from_rgb(0x9a, 0x6b, 0x00),
             bad: Color32::from_rgb(0xc2, 0x3b, 0x3b),
             import: Color32::from_rgb(0x1f, 0x6f, 0xae),
+            done: Color32::from_rgb(0x1f, 0x55, 0xe0),
         }
     }
 }

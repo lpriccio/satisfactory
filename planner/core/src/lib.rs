@@ -1,6 +1,7 @@
 //! Factory planner engine: data model, per-machine math, the LP solver,
 //! document edits, worlds and file storage. No UI.
 
+pub mod convert;
 pub mod edits;
 pub mod factory;
 pub mod graph;

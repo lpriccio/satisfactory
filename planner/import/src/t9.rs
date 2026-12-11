@@ -648,10 +648,12 @@ fn tab_to_factory(
             recipe: hit.id.clone(),
             settings: LineSettings {
                 clock,
+                note,
                 ..Default::default()
             },
             machines: Some(machines),
-            note,
+            rate: None,
+            feeds: None,
         });
     }
 
@@ -718,6 +720,7 @@ fn tab_to_factory(
         lines,
         imports: FactoryImports::default(),
         clock: None,
+        notes_by_node: Default::default(),
         spacing: 4.0,
         created_at: created.unwrap_or_else(|| now.to_string()),
         updated_at: now.to_string(),
@@ -919,7 +922,7 @@ pub(crate) mod tests {
                     && opt(a.machines, b.machines)
                     && opt(a.settings.clock, b.settings.clock)
                     && a.settings.sloops == b.settings.sloops
-                    && squash(&a.note) == squash(&b.note),
+                    && squash(&a.settings.note) == squash(&b.settings.note),
             );
         }
         d

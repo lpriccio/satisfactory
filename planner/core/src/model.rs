@@ -231,6 +231,12 @@ pub struct LineSettings {
     /// Extra productivity, 0.25 = +25%.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prod_bonus: Option<f64>,
+    /// Marked as built in the game, with this many machines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built: Option<f64>,
+    /// Your note on the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl LineSettings {
@@ -249,8 +255,13 @@ pub struct Line {
     /// Locked machine count; None lets the solver size the line.
     #[serde(default)]
     pub machines: Option<f64>,
+    /// Fixed output per minute of the recipe's product; the machine count
+    /// follows. For converting resources by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
+    pub rate: Option<f64>,
+    /// Make exactly what this other line needs (a conversion's earlier step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feeds: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,6 +345,10 @@ pub struct Factory {
     pub lines: Vec<Line>,
     #[serde(default)]
     pub imports: FactoryImports,
+    /// Notes on the graph's other nodes, by key: "import:Coal", "target:…",
+    /// "surplus:…", "short:…". Line notes live with the line.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes_by_node: BTreeMap<String, String>,
     /// Clock for every line without its own (Satisfactory, 1 = 100%).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<f64>,
@@ -403,6 +418,10 @@ pub struct PlanLine {
     pub building: String,
     pub machines: f64,
     pub locked: bool,
+    /// Sized by a fixed output rate rather than a machine count.
+    pub by_rate: bool,
+    /// The line this one follows, if it does.
+    pub feeds: Option<String>,
     /// Generated from targets rather than typed by the user.
     pub auto: bool,
     pub settings: LineSettings,
@@ -414,7 +433,31 @@ pub struct PlanLine {
     pub footprint: f64,
 }
 
+impl Line {
+    /// Output set by hand, or by the line it feeds.
+    pub fn by_rate(&self) -> bool {
+        self.rate.is_some() || self.feeds.is_some()
+    }
+}
+
+/// Has a line been built, going by what its owner marked?
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Built {
+    No,
+    /// Marked done, but the plan has since grown past this many machines.
+    Short(f64),
+    Done,
+}
+
 impl PlanLine {
+    pub fn built(&self) -> Built {
+        match self.settings.built {
+            None => Built::No,
+            Some(n) if n + 1e-9 < crate::linemath::whole_machines(self.machines) => Built::Short(n),
+            Some(_) => Built::Done,
+        }
+    }
+
     pub fn rate(&self, item: &str) -> f64 {
         self.rates.get(item).copied().unwrap_or(0.0)
     }

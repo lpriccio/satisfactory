@@ -4,10 +4,11 @@
 use crate::app::Action;
 use crate::editor::Editor;
 use crate::fmt;
-use crate::pages::factory::{all_recipe_options, edit, line_controls};
+use crate::pages::factory::{all_recipe_options, done_box, edit, line_controls};
 use crate::widgets::{Palette, picker};
 use eframe::egui::{self, RichText, Ui};
 use egui_extras::{Column, TableBuilder};
+use planner_core::convert::{add_conversion, change_recipe, is_conversion, one_machine};
 use planner_core::edits::*;
 use planner_core::solve::item_name;
 use planner_core::*;
@@ -22,7 +23,7 @@ fn io_text(data: &GameData, line: &PlanLine, sign: f64) -> String {
 }
 
 /// Starting width of the recipe column; drag the column edges to change it.
-const RECIPE_COL: f32 = 280.0;
+const RECIPE_COL: f32 = 260.0;
 
 /// One stack per line; the column clips anything wider than it.
 fn io_cell(ui: &mut Ui, text: String) {
@@ -37,7 +38,14 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
 
     ui.horizontal(|ui| {
         if let Some(rid) = picker(ui, "add-line", &options, "", "Add a recipe line…", 320.0) {
-            edit(actions, None, move |f, _| add_line(f, &rid, Some(1.0)));
+            let d = ed.data.clone();
+            edit(actions, None, move |f, _| {
+                if is_conversion(&d, &rid) {
+                    add_conversion(f, std::slice::from_ref(&rid), one_machine(&d, f, &rid))
+                } else {
+                    add_line(f, &rid, Some(1.0))
+                }
+            });
         }
         ui.label(
             RichText::new(if f.mode == Mode::Manual {
@@ -59,12 +67,7 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
         return;
     }
 
-    let note_of = |id: &str| {
-        f.lines
-            .iter()
-            .find(|l| l.id == id)
-            .and_then(|l| l.note.clone())
-    };
+    let note_of = |id: &str| plan.line(id).and_then(|l| l.settings.note.clone());
     let small = ui.text_style_height(&egui::TextStyle::Small);
     let body = ui.text_style_height(&egui::TextStyle::Body);
     // Each row fits its tallest cell: the recipe (plus "solver" or a note) or
@@ -81,7 +84,8 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
             let io = stacks(-1.0).max(stacks(1.0)) as f32 * (small + 2.0);
             let recipe = body
                 + 10.0
-                + if line.auto || note_of(&line.id).is_some() {
+                + if line.auto { small + 4.0 } else { 0.0 }
+                + if note_of(&line.id).is_some() {
                     small + 4.0
                 } else {
                     0.0
@@ -99,9 +103,9 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
         .cell_layout(egui::Layout::left_to_right(egui::Align::Min))
         .column(Column::initial(RECIPE_COL).at_least(120.0).clip(true))
         .column(Column::initial(470.0).at_least(160.0).clip(true))
-        .column(Column::initial(210.0).at_least(80.0).clip(true))
-        .column(Column::initial(210.0).at_least(80.0).clip(true))
-        .column(Column::remainder().at_least(150.0))
+        .column(Column::initial(195.0).at_least(80.0).clip(true))
+        .column(Column::initial(195.0).at_least(80.0).clip(true))
+        .column(Column::remainder().at_least(205.0))
         .header(22.0, |mut header| {
             for h in ["Recipe", "Machines and settings", "In /min", "Out /min", ""] {
                 header.col(|ui| {
@@ -118,6 +122,11 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
                         if line.auto {
                             ui.add(egui::Label::new(&data.recipes[&line.recipe].name).truncate());
                             ui.label(RichText::new("solver").small().weak());
+                            if let Some(note) = note_of(&line.id) {
+                                ui.add(
+                                    egui::Label::new(RichText::new(note).small().weak()).truncate(),
+                                );
+                            }
                         } else {
                             let width = ui.available_width() - 4.0;
                             if let Some(rid) = picker(
@@ -128,10 +137,8 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
                                 "Recipe",
                                 width,
                             ) {
-                                let id = line.id.clone();
-                                edit(actions, None, move |f, _| {
-                                    update_line(f, &id, |l| l.recipe = rid)
-                                });
+                                let (d, id) = (ed.data.clone(), line.id.clone());
+                                edit(actions, None, move |f, _| change_recipe(&d, f, &id, &rid));
                             }
                             if let Some(note) = note_of(&line.id) {
                                 ui.add(
@@ -145,6 +152,7 @@ pub fn show(ui: &mut Ui, ed: &Editor, pal: &Palette, actions: &mut Vec<Action>) 
                 row.col(|ui| io_cell(ui, io_text(data, line, -1.0)));
                 row.col(|ui| io_cell(ui, io_text(data, line, 1.0)));
                 row.col(|ui| {
+                    done_box(ui, line, actions);
                     if line.auto {
                         return;
                     }

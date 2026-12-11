@@ -2,6 +2,7 @@
 //! the old one for undo.
 
 use crate::factory::new_id;
+use crate::linemath::whole_machines;
 use crate::model::*;
 use crate::solve::{auto_line_id, can_produce, edge_key, is_default_import, is_default_kind};
 use std::collections::{BTreeSet, VecDeque};
@@ -19,6 +20,12 @@ pub fn item_imported(data: &GameData, f: &Factory, item: &str) -> bool {
 /// Why an import toggle on `item` must stay on, if it must: turning it off
 /// would ask the factory to make something nothing can make from scratch.
 pub fn import_locked_reason(data: &GameData, f: &Factory, item: &str) -> Option<String> {
+    if item_imported(data, f, item) && crate::convert::by_hand_only(data, item) {
+        return Some(format!(
+            "The solver doesn't make resources. Use Convert… on {}'s import to make some by hand.",
+            crate::solve::item_name(data, item)
+        ));
+    }
     if item_imported(data, f, item) && is_default_kind(data, item) && !can_produce(data, item) {
         Some(format!(
             "Nothing can make {} from scratch, so it has to be imported.",
@@ -151,6 +158,29 @@ pub fn set_line_clock(f: &Factory, line_id: &str, recipe: &str, clock: f64) -> F
     set_line_settings(f, line_id, recipe, |s| s.clock = own.then_some(clock))
 }
 
+/// A note on a line, or none.
+pub fn set_line_note(f: &Factory, line_id: &str, recipe: &str, note: &str) -> Factory {
+    let note = (!note.trim().is_empty()).then(|| note.to_string());
+    set_line_settings(f, line_id, recipe, |s| s.note = note)
+}
+
+/// A note on one of the graph's other nodes, or none.
+pub fn set_node_note(f: &Factory, key: &str, note: &str) -> Factory {
+    let mut g = f.clone();
+    if note.trim().is_empty() {
+        g.notes_by_node.remove(key);
+    } else {
+        g.notes_by_node.insert(key.to_string(), note.to_string());
+    }
+    g
+}
+
+/// Mark a line as built, at the machine count the plan asks for now.
+pub fn set_built(f: &Factory, line: &PlanLine, on: bool) -> Factory {
+    let n = whole_machines(line.machines);
+    set_line_settings(f, &line.id, &line.recipe, |s| s.built = on.then_some(n))
+}
+
 /// Run everything at one clock: drops every line's own clock, including those
 /// remembered for recipes not in the plan right now. Lines added later follow
 /// it too.
@@ -191,7 +221,14 @@ pub fn remove_line(f: &Factory, line_id: &str) -> Factory {
     g.lines.retain(|l| l.id != line_id);
     let suffix = format!(">{line_id}");
     g.imports.edges.retain(|e| !e.ends_with(&suffix));
-    g
+    // Conversion steps that only existed to feed it go too.
+    let feeders: Vec<String> = f
+        .lines
+        .iter()
+        .filter(|l| l.feeds.as_deref() == Some(line_id) && l.id != line_id)
+        .map(|l| l.id.clone())
+        .collect();
+    feeders.iter().fold(g, |g, id| remove_line(&g, id))
 }
 
 pub fn move_line(f: &Factory, line_id: &str, delta: isize) -> Factory {
@@ -224,8 +261,14 @@ pub fn lock_line(f: &Factory, plan: &Plan, line_id: &str) -> Factory {
         recipe: pl.recipe.clone(),
         settings,
         machines: Some(round6(pl.machines)),
-        note: None,
+        ..Default::default()
     });
+    // What's built is the pinned line; more of the same would be new.
+    if let Some(s) = g.line_settings.get_mut(&pl.recipe) {
+        s.built = None;
+        s.note = None;
+    }
+    g.line_settings.retain(|_, s| !s.is_empty());
     rename_edges(&mut g, line_id, &id);
     g
 }
@@ -297,7 +340,7 @@ pub fn set_mode(f: &Factory, plan: &Plan, mode: Mode) -> Factory {
                 recipe: pl.recipe.clone(),
                 settings,
                 machines: Some(round6(pl.machines)),
-                note: None,
+                ..Default::default()
             });
             rename_edges(&mut g, &pl.id, &id);
         }
@@ -334,12 +377,27 @@ pub fn regenerate(f: &Factory, plan: &Plan) -> Factory {
 }
 
 /// Start the plan over: standard recipes, default imports, no per-line
-/// settings or locked lines. Targets, name, notes, mode, objective, speed and
+/// settings or locked lines. Done marks, notes, targets, name, notes, mode, objective, speed and
 /// spacing stay. Undo brings everything back.
 pub fn reset_plan(f: &Factory) -> Factory {
     let mut g = f.clone();
     g.recipe_choice.clear();
-    g.line_settings.clear();
+    // What's built in the game stays built, and notes stay.
+    g.line_settings = std::mem::take(&mut g.line_settings)
+        .into_iter()
+        .filter(|(_, s)| s.built.is_some() || s.note.is_some())
+        .map(|(r, s)| {
+            let (built, note) = (s.built, s.note);
+            (
+                r,
+                LineSettings {
+                    built,
+                    note,
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
     g.optimize = false;
     g.imports = FactoryImports::default();
     if g.mode == Mode::Target {

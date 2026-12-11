@@ -454,3 +454,78 @@ fn lock_and_unlock_every_line() {
 fn produced(p: &Plan, item: &str) -> f64 {
     p.item(item).produced
 }
+
+#[test]
+fn done_marks_stick_until_the_plan_outgrows_them() {
+    let d = mini();
+    let mut f = factory(&d);
+    f.targets = vec![target("IronPlate", 50.0)]; // 2.5 machines: 3 to build
+    let p = solve(&d, &f);
+    let g = set_built(&f, p.line("r:IronPlate").unwrap(), true);
+    let p = solve(&d, &g);
+    assert_eq!(p.line("r:IronPlate").unwrap().built(), Built::Done);
+    assert_eq!(p.line("r:IngotIron").unwrap().built(), Built::No);
+
+    // Locking, unlocking, new speeds, resetting and saving all keep it.
+    let locked = lock_all(&g, &p);
+    assert!(locked.line_settings.is_empty());
+    let lp = solve(&d, &locked);
+    let done = |p: &Plan| p.lines.iter().filter(|l| l.built() == Built::Done).count();
+    assert_eq!(done(&lp), 1);
+    assert_eq!(unlock_all(&locked), g);
+    assert_eq!(done(&solve(&d, &set_all_clocks(&g, 2.5))), 1);
+    assert_eq!(done(&solve(&d, &reset_plan(&g))), 1);
+    let json = serde_json::to_string(&g).unwrap();
+    assert_eq!(serde_json::from_str::<Factory>(&json).unwrap(), g);
+
+    // A different recipe is a different build.
+    let id = &locked
+        .lines
+        .iter()
+        .find(|l| l.recipe == "IronPlate")
+        .unwrap()
+        .id;
+    let swapped = planner_core::convert::change_recipe(&d, &locked, id, "IngotIron");
+    assert_eq!(done(&solve(&d, &swapped)), 0);
+
+    // Up to 3 machines is covered; past that it says so.
+    let mut more = g.clone();
+    more.targets[0].rate = 60.0;
+    assert_eq!(done(&solve(&d, &more)), 1);
+    more.targets[0].rate = 80.0;
+    let p = solve(&d, &more);
+    let line = p.line("r:IronPlate").unwrap();
+    assert_eq!(line.built(), Built::Short(3.0));
+    assert_eq!(done(&solve(&d, &set_built(&more, line, true))), 1);
+
+    // Unticking leaves nothing behind.
+    assert_eq!(set_built(&g, line, false), f);
+}
+
+#[test]
+fn notes_follow_their_lines() {
+    let d = mini();
+    let mut f = factory(&d);
+    f.targets = vec![target("IronPlate", 50.0)];
+    let g = set_line_note(&f, "r:IronPlate", "IronPlate", "north wall");
+    let g = set_node_note(&g, "import:OreIron", "from the train");
+    let note = |f: &Factory| {
+        let p = solve(&d, f);
+        let l = p.lines.iter().find(|l| l.recipe == "IronPlate").unwrap();
+        l.settings.note.clone()
+    };
+    assert_eq!(note(&g).as_deref(), Some("north wall"));
+    // Locked, the note goes with the pinned line, not to new ones.
+    let locked = lock_all(&g, &solve(&d, &g));
+    assert!(locked.line_settings.is_empty());
+    assert_eq!(note(&locked).as_deref(), Some("north wall"));
+    assert_eq!(unlock_all(&locked), g);
+    assert_eq!(note(&reset_plan(&g)).as_deref(), Some("north wall"));
+    // Old files' line notes still load, and clearing leaves nothing behind.
+    let old: Line =
+        serde_json::from_str(r#"{"id":"a","recipe":"IronPlate","machines":1,"note":"hi"}"#)
+            .unwrap();
+    assert_eq!(old.settings.note.as_deref(), Some("hi"));
+    let blank = set_line_note(&g, "r:IronPlate", "IronPlate", " ");
+    assert_eq!(set_node_note(&blank, "import:OreIron", ""), f);
+}

@@ -132,8 +132,10 @@ fn crude_oil_import_cannot_be_turned_off() {
     let f = factory(&d);
     assert!(import_locked_reason(&d, &f, "LiquidOil").is_some());
     assert_eq!(toggle_item_import(&d, &f, "LiquidOil"), f);
-    assert!(import_locked_reason(&d, &f, "OreIron").is_none());
-    assert_ne!(toggle_item_import(&d, &f, "OreIron"), f);
+    // Iron ore has recipes, but only converters: those are added by hand.
+    assert!(import_locked_reason(&d, &f, "OreIron").is_some());
+    assert!(import_locked_reason(&d, &f, POWER).is_none());
+    assert_ne!(toggle_item_import(&d, &f, POWER), f);
 }
 
 #[test]

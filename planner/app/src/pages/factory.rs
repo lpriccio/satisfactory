@@ -5,6 +5,7 @@ use crate::editor::Editor;
 use crate::fmt;
 use crate::widgets::{Opt, Palette, picker, tile};
 use eframe::egui::{self, DragValue, RichText, Ui};
+use planner_core::convert::set_conversion_rate;
 use planner_core::edits::*;
 use planner_core::linemath::{MAX_CLOCK, MIN_CLOCK, whole_machines};
 use planner_core::solve::{default_recipe, item_name, producers, recipe_name};
@@ -242,7 +243,38 @@ pub fn line_controls(
     let s = &line.settings;
     let (id, rid) = (line.id.clone(), line.recipe.clone());
 
-    if !line.auto && line.locked {
+    if line.by_rate {
+        let item = main_item(data, line);
+        let mut rate = line.rate(&item);
+        let parent = line.feeds.as_ref().and_then(|p| ed.plan.line(p));
+        let r = ui
+            .add(
+                DragValue::new(&mut rate)
+                    .range(0.0..=1e9)
+                    .speed(1.0)
+                    .max_decimals(4)
+                    .suffix("/min")
+                    .update_while_editing(false),
+            )
+            .accessible_name("Output rate")
+            .on_hover_text(match parent {
+                Some(p) => format!(
+                    "Follows what {} needs. Type a number to set your own instead.",
+                    recipe_name(data, &p.recipe)
+                ),
+                None => "Set by you; the solver never changes it.".into(),
+            });
+        if r.changed() {
+            let id = id.clone();
+            edit(actions, Some(format!("{id}-rate")), move |f, _| {
+                set_conversion_rate(f, &id, rate)
+            });
+        }
+        if parent.is_some() {
+            ui.label(RichText::new("matched").small().weak());
+        }
+    }
+    if !line.auto && line.locked && !line.by_rate {
         let mut m = line.machines;
         let r = ui
             .add(
@@ -378,8 +410,21 @@ pub fn line_controls(
         let text = format!("{sign}{} MW", fmt::num(line.power_mw.abs()));
         ui.add(egui::Label::new(RichText::new(text).monospace().weak()).extend());
     }
+    if !compact {
+        done_box(ui, line, actions);
+    }
     let id2 = id.clone();
-    if ed.factory.mode == Mode::Target {
+    if line.by_rate {
+        // Never handed to the solver, so there's nothing to lock or unlock.
+        if !compact
+            && ui
+                .small_button("Remove")
+                .on_hover_text("Stop converting, and import it again")
+                .clicked()
+        {
+            edit(actions, None, move |f, _| remove_line(f, &id2));
+        }
+    } else if ed.factory.mode == Mode::Target {
         if line.auto {
             if ui
                 .small_button("Lock")
@@ -416,6 +461,37 @@ pub fn line_controls(
             });
         }
     }
+}
+
+/// "Done": built in the game. Unticks itself if the plan outgrows it.
+pub fn done_box(ui: &mut Ui, line: &PlanLine, actions: &mut Vec<Action>) {
+    let state = line.built();
+    let mut on = state == Built::Done;
+    let (label, tip) = match state {
+        Built::Short(n) => (
+            format!(
+                "Done ({} of {})",
+                fmt::num(n),
+                whole_machines(line.machines)
+            ),
+            "You marked this done, but the plan now needs more machines. Tick it once they're built.",
+        ),
+        _ => ("Done".to_string(), "Tick when this is built in the game"),
+    };
+    if ui.checkbox(&mut on, label).on_hover_text(tip).changed() {
+        let line = line.clone();
+        edit(actions, None, move |f, _| set_built(f, &line, on));
+    }
+}
+
+/// "12 of 67 lines done".
+pub fn done_count(plan: &Plan) -> Option<String> {
+    let n = plan
+        .lines
+        .iter()
+        .filter(|l| l.built() == Built::Done)
+        .count();
+    (n > 0).then(|| format!("{n} of {} lines done", plan.lines.len()))
 }
 
 /// Regenerate / Reset: ways out of a plan that can't balance.
@@ -724,6 +800,9 @@ impl FactoryUi {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(t) = done_count(plan) {
+                    ui.label(RichText::new(t).color(pal.done));
+                }
                 ui.label(
                     RichText::new(format!("solved in {:.1} ms", ed.solve_ms))
                         .small()

@@ -5,7 +5,8 @@
 use crate::app::Action;
 use crate::editor::Editor;
 use crate::fmt;
-use crate::pages::factory::{FactoryUi, edit, line_controls, main_item};
+use crate::pages::convert::convert_menu;
+use crate::pages::factory::{FactoryUi, done_count, edit, line_controls, main_item};
 use crate::pages::flow::{can_pick_recipe, import_toggle, recipe_combo, recipe_list};
 use crate::widgets::{Opt, Palette, chip, heading_small, picker};
 use eframe::egui::{
@@ -13,6 +14,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, Vec2, WidgetInfo, epaint::CubicBezierShape, pos2, text::LayoutJob,
     text::TextWrapping, vec2,
 };
+use planner_core::convert::by_hand_only;
 use planner_core::edits::*;
 use planner_core::graph::{Edge, Layout, Spacing, layout, reach};
 use planner_core::linemath::whole_machines;
@@ -424,7 +426,7 @@ fn toolbar(ui: &mut Ui, ed: &Editor, st: &mut GraphUi) {
             RichText::new(if st.scope.is_some() {
                 "Rates and machine counts are still for the whole factory."
             } else {
-                "Click a node to edit it, or its arrow to change the recipe."
+                "Click a node to edit it, or its arrow to change the recipe. Right-click to mark it done. A folded corner means a note."
             })
             .small()
             .weak(),
@@ -693,15 +695,29 @@ fn draw(
             pal,
             actions,
         );
+        // Quick way to fill in the graph while building.
+        if hit.secondary_clicked()
+            && let Node::Line(id) = n
+            && let Some(l) = ed.plan.line(id)
+        {
+            let (l, on) = (l.clone(), l.built() != Built::Done);
+            edit(actions, None, move |f, _| set_built(f, &l, on));
+        }
         if hit.clicked() {
             clicked = Some(n.clone());
         }
-        // Zoomed out too far to read: say what it is.
-        if zoom < 0.75 {
+        // Zoomed out too far to read, or there's a note: show it all.
+        let note = note_of(ed, n);
+        if zoom < 0.75 || note.is_some() {
             hit.clone().on_hover_ui(|ui| {
+                ui.set_max_width(320.0);
                 ui.label(RichText::new(node_name(ed, n)).strong());
                 for t in node_details(ed, n) {
                     ui.label(t);
+                }
+                if let Some(note) = &note {
+                    ui.separator();
+                    ui.label(note);
                 }
             });
         }
@@ -865,6 +881,53 @@ fn edge_label(ui: &Ui, at: Pos2, rightward: bool, text: &str) {
         .galley(rect.min + vec2(4.0, 2.0), galley, v.strong_text_color());
 }
 
+/// Where a node's note is kept, for nodes that aren't lines.
+fn note_key(n: &Node) -> Option<String> {
+    match n {
+        Node::Line(_) => None,
+        Node::Import(i) => Some(format!("import:{i}")),
+        Node::Target(i) => Some(format!("target:{i}")),
+        Node::Surplus(i) => Some(format!("surplus:{i}")),
+        Node::Short(i) => Some(format!("short:{i}")),
+    }
+}
+
+pub fn note_of(ed: &Editor, n: &Node) -> Option<String> {
+    match n {
+        Node::Line(id) => ed.plan.line(id).and_then(|l| l.settings.note.clone()),
+        _ => note_key(n).and_then(|k| ed.factory.notes_by_node.get(&k).cloned()),
+    }
+}
+
+/// The note box at the top of the side panel.
+fn note_box(ui: &mut Ui, ed: &Editor, n: &Node, actions: &mut Vec<Action>) {
+    let mut text = note_of(ed, n).unwrap_or_default();
+    let r = ui
+        .add(
+            egui::TextEdit::multiline(&mut text)
+                .hint_text("Add a note…")
+                .desired_rows(2)
+                .desired_width(f32::INFINITY),
+        )
+        .accessible_name("Note");
+    if r.changed() {
+        let merge = Some(format!("note-{n:?}"));
+        match n {
+            Node::Line(id) => {
+                let Some(l) = ed.plan.line(id) else { return };
+                let (id, recipe) = (id.clone(), l.recipe.clone());
+                edit(actions, merge, move |f, _| {
+                    set_line_note(f, &id, &recipe, &text)
+                });
+            }
+            _ => {
+                let Some(key) = note_key(n) else { return };
+                edit(actions, merge, move |f, _| set_node_note(f, &key, &text));
+            }
+        }
+    }
+}
+
 fn node_name(ed: &Editor, n: &Node) -> String {
     let item = |i: &str| item_name(&ed.data, i);
     match n {
@@ -898,6 +961,13 @@ fn node_details(ed: &Editor, n: &Node) -> Vec<String> {
             }
             if ed.data.recipes.get(&l.recipe).is_some_and(|r| r.alternate) {
                 first += " · alt";
+            }
+            if l.by_rate {
+                first += " · manual";
+            }
+            if let Built::Short(b) = l.built() {
+                let whole = whole_machines(l.machines);
+                first = format!("{} of {whole} built · {building}", fmt::num(b));
             }
             let main = main_item(&ed.data, l);
             let mut second = if main == POWER {
@@ -948,13 +1018,29 @@ fn draw_node(
         Node::Surplus(_) => Some(pal.warn),
         Node::Short(_) => Some(pal.bad),
     };
+    let built = match n {
+        Node::Line(id) => ed.plan.line(id).map_or(Built::No, |l| l.built()),
+        _ => Built::No,
+    };
     let fill = if look.hovered {
         v.widgets.hovered.bg_fill
     } else {
         v.widgets.inactive.bg_fill
     };
+    let fill = match built {
+        Built::Done => mix(fill, pal.done, 0.4),
+        _ => fill,
+    };
     let outline = if look.selected {
         Stroke::new(2.5, pal.accent)
+    } else if built != Built::No {
+        // Thick enough to read from far out; filled in when it's all there.
+        let c = if built == Built::Done {
+            pal.done
+        } else {
+            pal.warn
+        };
+        Stroke::new(2.5, fade(c))
     } else {
         Stroke::new(1.0, fade(tint.unwrap_or(mix(back, v.text_color(), 0.35))))
     };
@@ -965,6 +1051,17 @@ fn draw_node(
     };
     ui.painter()
         .rect(rect, radius, fade(fill), outline, StrokeKind::Inside);
+    if note_of(ed, n).is_some() {
+        // A folded corner, inside the border: there's a note.
+        let s = (14.0 * zoom).max(5.0);
+        let inset = outline.width + if tint.is_some() { radius * 0.3 } else { 1.0 };
+        let at = rect.right_bottom() - vec2(inset, inset);
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![at, at - vec2(0.0, s), at - vec2(s, 0.0)],
+            fade(v.strong_text_color()),
+            Stroke::NONE,
+        ));
+    }
     if zoom < 0.22 {
         return;
     }
@@ -1044,6 +1141,7 @@ fn draw_node(
     }
     if let Some(l) = line
         && l.locked
+        && !l.by_rate
         && !far
     {
         // A small padlock in the corner.
@@ -1116,6 +1214,9 @@ fn side_panel(
                     }
                 });
             });
+            ui.label(RichText::new(node_name(ed, &sel)).strong());
+            note_box(ui, ed, &sel, actions);
+            ui.add_space(4.0);
             match &sel {
                 Node::Line(id) => {
                     if let Some(line) = ed.plan.line(id) {
@@ -1127,7 +1228,6 @@ fn side_panel(
                 }
                 Node::Target(item) => target_panel(ui, ed, item, actions, &mut go),
                 Node::Surplus(item) => {
-                    ui.label(RichText::new(item_name(&ed.data, item)).strong());
                     ui.label(format!(
                         "{} left over",
                         fmt::rate(ed.plan.item(item).surplus)
@@ -1184,6 +1284,12 @@ fn line_panel(
                     {
                         continue;
                     }
+                    // The toggle above already says it's imported.
+                    if other == "import"
+                        && occurrence_imported(&ed.data, &ed.factory, item, &line.id)
+                    {
+                        continue;
+                    }
                     let (node, color) = match other.as_str() {
                         "import" => (Node::Import(item.clone()), Some(pal.import)),
                         "target" => (Node::Target(item.clone()), Some(pal.accent)),
@@ -1229,7 +1335,6 @@ fn supply_panel(
     go: &mut Option<Node>,
 ) {
     let p = ed.plan.item(item);
-    ui.label(RichText::new(item_name(&ed.data, item)).strong());
     if p.imported > 1e-6 {
         ui.label(format!("{} imported", fmt::rate(p.imported)));
     }
@@ -1238,21 +1343,30 @@ fn supply_panel(
     }
     let on = item_imported(&ed.data, &ed.factory, item);
     let why = import_locked_reason(&ed.data, &ed.factory, item);
-    let r = ui.add_enabled(
-        why.is_none(),
-        egui::Button::new(if on {
-            "Make it here instead"
-        } else {
-            "Import it everywhere"
-        }),
-    );
-    let r = match why {
-        Some(why) => r.on_disabled_hover_text(why),
-        None => r,
-    };
-    if r.clicked() {
-        let (d, item) = (ed.data.clone(), item.to_string());
-        edit(actions, None, move |f, _| toggle_item_import(&d, f, &item));
+    // The solver never makes a resource; Convert, below, is the way.
+    if !(on && by_hand_only(&ed.data, item)) {
+        let r = ui.add_enabled(
+            why.is_none(),
+            egui::Button::new(if on {
+                "Make it here instead"
+            } else {
+                "Import it everywhere"
+            }),
+        );
+        let r = match why {
+            Some(why) => r.on_disabled_hover_text(why),
+            None => r,
+        };
+        if r.clicked() {
+            let (d, item) = (ed.data.clone(), item.to_string());
+            edit(actions, None, move |f, _| toggle_item_import(&d, f, &item));
+        }
+    }
+    convert_menu(ui, ed, item, actions);
+    for l in makers(ed, item).into_iter().filter(|l| l.by_rate) {
+        ui.add_space(6.0);
+        ui.label(node_name(ed, &Node::Line(l.id.clone())));
+        ui.horizontal_wrapped(|ui| line_controls(ui, ed, l, actions, false));
     }
     if p.produced > 1e-6 {
         made_by(ui, ed, item, go);
@@ -1278,7 +1392,6 @@ fn target_panel(
     actions: &mut Vec<Action>,
     go: &mut Option<Node>,
 ) {
-    ui.label(RichText::new(item_name(&ed.data, item)).strong());
     for (i, t) in ed.factory.targets.iter().enumerate() {
         if t.item != item {
             continue;
@@ -1318,6 +1431,9 @@ pub fn summary(ed: &Editor) -> String {
     let mut s = format!("{} machines", fmt::num(whole));
     if ed.data.features.power {
         s += &format!(" · {}", fmt::mw(ed.plan.power_mw));
+    }
+    if let Some(t) = done_count(&ed.plan) {
+        s += &format!(" · {t}");
     }
     if let Some(f) = ed.plan.foundations {
         s += &format!(" · {} foundations", fmt::num(f));
